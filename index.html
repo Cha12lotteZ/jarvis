@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#02070d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
 <title>J.A.R.V.I.S. Mobile</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
@@ -86,6 +93,11 @@ background:radial-gradient(circle at 50% 42%,#062634,#02070d 64%);transition:opa
 #go:disabled{opacity:.6}
 #bootMsg{min-height:22px;font-size:14px;color:var(--c)}
 .small{font-size:12px;color:var(--dim)}
+#install{max-width:340px;padding:12px 14px;border:1px solid rgba(62,230,255,.45);border-radius:10px;background:rgba(4,22,32,.7);font-size:14px;text-align:start;display:none}
+#install.on{display:block}#install b{color:var(--c);font-weight:600}
+#install .share{display:inline-block;width:18px;height:18px;vertical-align:-3px;margin:0 2px}
+#install button{min-height:40px;margin-top:8px;width:100%;background:var(--c);color:var(--bg);border:0;font-weight:600}
+#install .x{background:none;color:var(--dim);border:0;min-height:32px;margin-top:2px;font-weight:400}
 body.mopen #log .ln:not(:last-child){display:none}
 @media(max-width:420px){#fpsChip{display:none}}
 @media(prefers-reduced-motion:reduce){#ring::before,#ring::after{animation:none}.ln{animation:none}}
@@ -151,6 +163,11 @@ body.mopen #log .ln:not(:last-child){display:none}
   <p>ระบบสั่งงานด้วยมือและเสียงสำหรับมือถือ ใช้กล้องหน้าจับท่ามือ และไมค์รับคำสั่งเสียงภาษาไทยหรืออังกฤษ</p>
   <button id="go" type="button">เริ่มระบบ</button>
   <div id="bootMsg"></div>
+  <div id="install">
+    <div id="installIOS" hidden><b>ติดตั้งเป็นแอปบนหน้าจอโฮม</b><br>แตะปุ่ม ⋯ หรือปุ่มแชร์ <svg class="share" viewBox="0 0 24 24" fill="none" stroke="#3ee6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> ของ Safari → แชร์ → เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> จะได้ไอคอน Jarvis เปิดเต็มจอเหมือนแอป</div>
+    <div id="installAnd" hidden><b>ติดตั้งเป็นแอป</b><br>เพิ่มไอคอน Jarvis ไว้บนหน้าจอโฮม เปิดเต็มจอเหมือนแอปทั่วไป<button id="installBtn" type="button">ติดตั้งแอป</button></div>
+    <button class="x" id="installX" type="button">ไว้ทีหลัง</button>
+  </div>
   <p class="small">ใช้ได้ดีที่สุดบน Chrome (Android) · iPhone ใช้ Safari · ต้องเปิดผ่านลิงก์ https และกดอนุญาตกล้องกับไมค์</p>
 </div>
 
@@ -163,7 +180,7 @@ const resize=()=>{DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight
 addEventListener('resize',resize);resize();
 
 /* ---------- state ---------- */
-let lang='th',gr=null,stream=null,facing='user',mirror=true,lastT=-1,lastRes=null,frames=0,fpsT=performance.now();
+let lang=(()=>{try{return localStorage.getItem('jv-lang')||'th'}catch(e){return 'th'}})(),gr=null,stream=null,facing='user',mirror=true,lastT=-1,lastRes=null,frames=0,fpsT=performance.now();
 let rec=null,recOn=false,wantListen=false,oneShot=false,speaking=false,awakeUntil=0;
 let timerEnd=0,timerId=0,scanUntil=0,torchOn=false;
 const holo={rx:.4,ry:0,s:1,grab:null,zoom:null};
@@ -461,7 +478,8 @@ $('#mic').addEventListener('click',()=>{
   if(wantListen){stopRec();log('j',t('ปิดไมค์แล้วครับ','Mic off.'))}
   else{wantListen=true;startRec();log('j',t('เปิดไมค์ตลอดแล้วครับ เรียก "จาวิส" ก่อนพูดคำสั่ง','Always listening. Say "Jarvis" before a command.'))}
 });
-$('#lang').addEventListener('click',()=>{lang=lang==='th'?'en':'th';$('#lang').textContent=lang.toUpperCase();if(recOn)try{rec.abort()}catch(e){};say(t('เปลี่ยนเป็นภาษาไทยแล้วครับ','Switched to English.'))});
+$('#lang').textContent=lang.toUpperCase();
+$('#lang').addEventListener('click',()=>{lang=lang==='th'?'en':'th';try{localStorage.setItem('jv-lang',lang)}catch(e){};$('#lang').textContent=lang.toUpperCase();if(recOn)try{rec.abort()}catch(e){};say(t('เปลี่ยนเป็นภาษาไทยแล้วครับ','Switched to English.'))});
 speechSynthesis?.addEventListener?.('voiceschanged',()=>{});
 
 $('#go').addEventListener('click',async()=>{
@@ -475,6 +493,18 @@ $('#go').addEventListener('click',async()=>{
   $('#boot').classList.add('gone');loop();
   say(t('ระบบจาวิสพร้อมทำงานครับ ทำมือรูปเลิฟยูเพื่อสั่งด้วยเสียง หรือแบมือเพื่อเปิดเมนู','Jarvis online. Show the I-love-you sign to speak, open your palm for the menu.'));
 });
+
+/* ---------- install as app ---------- */
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let dismissed=false;try{dismissed=localStorage.getItem('jv-install-x')==='1'}catch(e){}
+const inst=$('#install');let deferred=null;
+if(!standalone&&!dismissed){
+  if(isIOS){$('#installIOS').hidden=false;inst.classList.add('on')}
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#installAnd').hidden=false;inst.classList.add('on')});
+}
+$('#installBtn').addEventListener('click',async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice;deferred=null;inst.classList.remove('on')});
+$('#installX').addEventListener('click',()=>{inst.classList.remove('on');try{localStorage.setItem('jv-install-x','1')}catch(e){}});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>
