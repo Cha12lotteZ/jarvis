@@ -1,6 +1,6 @@
 // J.A.R.V.I.S. service worker: app shell offline + caches the hand-tracking engine after first load
-const CACHE = 'jarvis-v3';
-const SHELL = ['./', './index.html', './css/app.css', './js/app.js', './js/studio.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+const CACHE = 'jarvis-v4';
+const SHELL = ['./', './index.html', './css/app.css', './js/app.js', './js/studio.js', './js/ai.js', './js/alarm.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const LIBS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {

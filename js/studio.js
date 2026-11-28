@@ -18,16 +18,17 @@ export const BUILTIN = [
   ['camera', 'สลับกล้อง', 'CAM'], ['torchOn', 'เปิดไฟฉาย', 'LUX'], ['torchOff', 'ปิดไฟฉาย', 'LUX OFF'],
   ['weather', 'สภาพอากาศ', 'WX'], ['battery', 'แบตเตอรี่', 'PWR'], ['scan', 'โหมดสแกน', 'SCAN'],
   ['status', 'รายงานสถานะ', 'STATUS'], ['menu', 'เปิด/ปิดเมนู', 'MENU'], ['listen', 'ฟังคำสั่งเสียง', 'VOICE'],
-  ['stop', 'หยุดทุกอย่าง', 'STOP'], ['studio', 'เปิดสตูดิโอคำสั่ง', 'STUDIO']
+  ['stop', 'หยุดทุกอย่าง', 'STOP'], ['alarms', 'นาฬิกาปลุก', 'ALARM'], ['bedside', 'โหมดข้างเตียง', 'NIGHT'],
+  ['ai', 'ตั้งค่า AI', 'AI'], ['studio', 'เปิดสตูดิโอคำสั่ง', 'STUDIO']
 ];
 const DEFAULT_G = { Open_Palm: 'builtin:menu', ILoveYou: 'builtin:listen', Victory: 'builtin:photo', Thumb_Up: 'builtin:status', Thumb_Down: 'builtin:stop' };
 
 const STEP_TYPES = [
-  ['say', 'พูดข้อความ'], ['action', 'ใช้คำสั่งในตัว'], ['timer', 'จับเวลา'], ['open', 'เปิดลิงก์ / แอป'],
+  ['say', 'พูดข้อความ'], ['ask', 'ถาม AI แล้วพูดคำตอบ'], ['action', 'ใช้คำสั่งในตัว'], ['timer', 'จับเวลา'], ['open', 'เปิดลิงก์ / แอป'],
   ['wait', 'รอ'], ['hud', 'แสดงข้อความบนจอ'], ['vibrate', 'สั่น']
 ];
 const STEP_DEFAULT = {
-  say: () => ({ type: 'say', text: '' }), action: () => ({ type: 'action', id: 'time' }),
+  say: () => ({ type: 'say', text: '' }), ask: () => ({ type: 'ask', text: '' }), action: () => ({ type: 'action', id: 'time' }),
   timer: () => ({ type: 'timer', n: 5, unit: 'min' }), open: () => ({ type: 'open', url: 'https://' }),
   wait: () => ({ type: 'wait', sec: 3 }), hud: () => ({ type: 'hud', text: '' }), vibrate: () => ({ type: 'vibrate' })
 };
@@ -41,6 +42,10 @@ const TEMPLATES = [
     steps: [{ type: 'say', text: 'เปิดเพลง {q} ให้แล้วครับ' }, { type: 'open', url: 'https://www.youtube.com/results?search_query={q}' }] },
   { name: 'พาไป', phrases: ['พาไป *', 'ไปที่ *', 'navigate to *'],
     steps: [{ type: 'say', text: 'กำลังเปิดแผนที่ไป {q} ครับ' }, { type: 'open', url: 'https://www.google.com/maps/search/?api=1&query={q}' }] },
+  { name: 'อธิบายให้ฟัง', phrases: ['อธิบาย *', 'คืออะไร *', 'explain *'],
+    steps: [{ type: 'ask', text: 'อธิบายเรื่อง {q} ให้เข้าใจง่ายใน 3 ประโยค' }] },
+  { name: 'ศัพท์วันนี้', phrases: ['ศัพท์วันนี้', 'word of the day'], menu: true,
+    steps: [{ type: 'ask', text: 'สอนคำศัพท์ภาษาอังกฤษระดับกลาง 1 คำ บอกความหมายภาษาไทยและตัวอย่างประโยคสั้นๆ 1 ประโยค' }] },
   { name: 'พักสายตา', phrases: ['พักสายตา', 'rest my eyes'],
     steps: [{ type: 'say', text: 'พักสายตา 20 วินาที มองไปไกลๆ นะครับ' }, { type: 'hud', text: 'REST 20s' }, { type: 'wait', sec: 20 }, { type: 'vibrate' }, { type: 'say', text: 'กลับมาทำงานต่อได้แล้วครับ' }] }
 ];
@@ -94,6 +99,7 @@ export function createStudio(J) {
   async function step(st, q, job, name) {
     switch (st.type) {
       case 'say': if (st.text) await J.say(fill(st.text, q)); break;
+      case 'ask': if (st.text) await J.ask(fill(st.text, q)); break;
       case 'action': J.ACT[st.id]?.(); await sleep(500); break;
       case 'timer': J.startTimer(Math.max(1, Math.round((+st.n || 1) * (st.unit === 'sec' ? 1 : st.unit === 'hr' ? 3600 : 60)))); await sleep(300); break;
       case 'open': {
@@ -172,7 +178,7 @@ export function createStudio(J) {
   function stepFields(st, i) {
     const a = `data-i="${i}"`;
     switch (st.type) {
-      case 'say': case 'hud': return `<input ${a} data-k="text" value="${esc(st.text)}" placeholder="${st.type === 'say' ? 'เช่น เปิดเพลง {q} ให้แล้วครับ' : 'เช่น FOCUS MODE'}">`;
+      case 'say': case 'hud': case 'ask': return `<input ${a} data-k="text" value="${esc(st.text)}" placeholder="${st.type === 'say' ? 'เช่น เปิดเพลง {q} ให้แล้วครับ' : st.type === 'ask' ? 'เช่น อธิบายคำว่า {q} แบบสั้นๆ' : 'เช่น FOCUS MODE'}">`;
       case 'action': return `<select ${a} data-k="id">${BUILTIN.filter(b => b[0] !== 'studio').map(b => opt(b[0], b[1], st.id)).join('')}</select>`;
       case 'timer': return `<div class="pair"><input ${a} data-k="n" type="number" min="1" inputmode="numeric" value="${esc(st.n)}"><select ${a} data-k="unit">${opt('sec', 'วินาที', st.unit)}${opt('min', 'นาที', st.unit)}${opt('hr', 'ชั่วโมง', st.unit)}</select></div>`;
       case 'open': return `<input ${a} data-k="url" type="url" inputmode="url" value="${esc(st.url)}" placeholder="https://… ใส่ {q} แทนคำที่พูด">`;
@@ -309,9 +315,10 @@ export function createStudio(J) {
   root.addEventListener('input', onField);
   root.addEventListener('change', onField);
 
-  function open() { view = 'list'; note = ''; root.hidden = false; document.body.classList.add('studio'); render() }
-  function close() { root.hidden = true; document.body.classList.remove('studio'); draft = null }
+  function open() { J.closeSheets?.(); view = 'list'; note = ''; root.hidden = false; document.body.classList.add('sheet-open'); render() }
+  function close() { if (root.hidden) return; root.hidden = true; document.body.classList.remove('sheet-open'); draft = null }
+  const phrases = () => cmds.filter(c => c.enabled !== false).flatMap(c => c.phrases).slice(0, 24);
 
   persist();
-  return { match, run, runById, cancel, gestureFn, gestureLabel, open, close, isOpen: () => !root.hidden };
+  return { match, run, runById, cancel, phrases, gestureFn, gestureLabel, open, close, isOpen: () => !root.hidden };
 }

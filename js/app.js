@@ -1,4 +1,6 @@
 import {createStudio} from './studio.js';
+import {createAI} from './ai.js';
+import {createAlarms,thaiNums} from './alarm.js';
 {
 const $=s=>document.querySelector(s);
 const video=$('#cam'),cv=$('#fx'),ctx=cv.getContext('2d'),cursor=$('#cursor')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'cursor'}));
@@ -56,7 +58,7 @@ function startRec(){
     let fin='',tmp='';
     for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else tmp+=r[0].transcript}
     $('#heard').textContent=(fin||tmp)?'“'+(fin||tmp)+'”':'';
-    if(fin){const req=wantListen&&!oneShot;oneShot=false;handle(fin,req)}
+    if(fin){const req=wantListen&&!oneShot;oneShot=false;handle(fin,req,{voice:true})}
   };
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){wantListen=false;oneShot=false;say(t('ไม่ได้รับอนุญาตให้ใช้ไมค์ครับ','Microphone permission denied.'))}};
   rec.onend=()=>{recOn=false;setVoiceChip();setTimeout(()=>$('#heard').textContent='',1500);if(wantListen&&!speaking)setTimeout(startRec,300)};
@@ -64,59 +66,70 @@ function startRec(){
   setVoiceChip();
 }
 function stopRec(){wantListen=false;oneShot=false;if(rec)try{rec.abort()}catch(e){};recOn=false;setVoiceChip()}
-function listenOnce(){
+function listenOnce(silent){
   if(!SR){say(t('เบราว์เซอร์นี้ยังไม่รองรับสั่งเสียง ลองพิมพ์คำสั่งแทนครับ','Voice input is not supported here. Try typing.'));return}
   oneShot=true;if(recOn)try{rec.abort()}catch(e){};
-  log('j',t('กำลังฟังครับ…','Listening…'));setTimeout(startRec,recOn?300:0);
+  if(!silent)log('j',t('กำลังฟังครับ…','Listening…'));setTimeout(startRec,recOn?300:0);
 }
 
 /* ---------- commands ---------- */
 const WAKE=/(จา(?:ร์)?วิ[สซดท]|จาร์วิส|jarvis)/i;
-const NUMS=[['สามสิบ',30],['ยี่สิบ',20],['สิบห้า',15],['สิบ',10],['เก้า',9],['แปด',8],['เจ็ด',7],['หก',6],['ห้า',5],['สี่',4],['สาม',3],['สอง',2],['หนึ่ง',1],
-  ['thirty',30],['twenty',20],['fifteen',15],['ten',10],['five',5],['three',3],['two',2],['one',1]];
-const thaiNums=s=>NUMS.reduce((a,[w,n])=>a.replaceAll(w,' '+n+' '),s).replace(/\s+/g,' ');
-function handle(raw,requireWake){
+function handle(raw,requireWake,opts={}){
   let s=raw.toLowerCase().trim();
   if(!s)return;
   const woke=WAKE.test(s);
   if(requireWake&&!woke&&Date.now()>awakeUntil)return;
-  log('you',raw);
+  if(!opts.fromAI)log('you',raw);
   s=s.replace(WAKE,'').replace(/^[\s,]+/,'').trim();
   awakeUntil=Date.now()+9000;
-  if(!s){say(t('ครับ ว่าไงครับ','Yes, sir?'));return}
+  if(!s){say(t('ครับ ว่าไงครับ','Yes, sir?'));if(opts.voice)setTimeout(()=>listenOnce(true),50);return}
+  if(alarm.isRinging()){
+    if(/เลื่อน|snooze|อีก ?\d/.test(s)){alarm.snooze();return}
+    if(/ปิด|หยุด|ตื่นแล้ว|พอ|stop|off|ok|awake/.test(s)){alarm.stop();return}
+  }
   const hit=studio.match(s);
   if(hit){studio.run(hit.cmd,hit.q);return}
-  const sn=thaiNums(s);
+  const sn=thaiNums(s);sNow=s;
   for(const [re,fn,num] of RULES){const m=(num?sn:s).match(re);if(m){fn(m);return}}
-  say(t(`ยังไม่รู้จักคำสั่ง "${raw}" ครับ ลองพูดว่า ช่วยด้วย เพื่อดูคำสั่งทั้งหมด`,`I don't know "${raw}" yet. Say "help" for the list.`));
+  if(!opts.fromAI&&ai.fallbackOn()){ai.ask(s,{voice:opts.voice});return}
+  say(t(`ยังไม่รู้จักคำสั่ง "${raw}" ครับ ลองพูดว่า ช่วยด้วย เพื่อดูคำสั่งทั้งหมด${ai.configured()?'':' หรือตั้งค่า AI เพื่อคุยถามตอบ'}`,`I don't know "${raw}" yet. Say "help" for the list.`));
 }
 const RULES=[
   [/สร้างคำสั่ง|ตั้งค่าคำสั่ง|แก้คำสั่ง|คำสั่งของฉัน|command studio|my commands/,()=>ACT.studio()],
+  [/ตั้งค่า ?ai|ตั้งค่าเอไอ|ai settings/,()=>ACT.ai()],
+  [/^(?:ถาม|คุยเรื่อง|ask)\s*(.+)/,m=>ai.ask(m[1],{voice:true})],
+  [/เริ่มคุยใหม่|ล้างความจำ|ลืมที่คุย|new chat|reset chat/,()=>ai.reset()],
+  [/(?:ยกเลิก|ลบ)(?:การ)?ปลุก|cancel (?:all )?alarms?/,()=>alarm.cancelAll()],
+  [/ปลุก(?:อะไร|กี่โมง)?บ้าง|ตั้งปลุกไว้|list alarms|my alarms/,()=>alarm.listSay()],
+  [/นาฬิกาปลุก|หน้าปลุก|alarm clock$/,()=>ACT.alarms()],
+  [/โหมดข้างเตียง|โหมดนอน|bedside|night mode/,()=>ACT.bedside()],
+  [/(?:ปิด|หยุด)(?:เสียง)?ปลุก|stop (?:the )?alarm/,()=>{if(!alarm.stop())say(t('ตอนนี้ไม่มีปลุกที่ดังอยู่ครับ ถ้าจะยกเลิกปลุกที่ตั้งไว้ พูดว่า ยกเลิกปลุก','No alarm is ringing.'))}],
+  [/(?<!ปิด|หยุด)(?:ตั้ง)?ปลุก|wake me|set (?:an )?alarm|alarm (?:at|for|in)/,()=>alarm.fromText(sNow)],
   [/ยกเลิกจับเวลา|หยุดจับเวลา|cancel timer|stop timer/,()=>{stopTimer();say(t('ยกเลิกจับเวลาแล้วครับ','Timer cancelled.'))}],
-  [/(?:จับเวลา|ตั้งเวลา|timer(?: for)?)\s*(\d+)?\s*(ชั่วโมง|นาที|วินาที|hours?|minutes?|seconds?|min|sec)?/,m=>{
-    const n=+(m[1]||1),u=m[2]||'นาที';const sec=/ชั่วโมง|hour/.test(u)?n*3600:/วินาที|sec/.test(u)?n:n*60;startTimer(sec)},true],
+  [/(?:จับเวลา|ตั้งเวลา|timer(?: for)?)\s*(\d+)?\s*(ชั่วโมง|ชม|นาที|วินาที|hours?|minutes?|seconds?|min|sec)?/,m=>{
+    const n=+(m[1]||1),u=m[2]||'นาที';const sec=/ชั่วโมง|ชม|hour/.test(u)?n*3600:/วินาที|sec/.test(u)?n:n*60;startTimer(sec)},true],
   [/(?<!เ)ปิดไมค์|เลิกฟัง|stop listening|mic off/,()=>{stopRec();say(t('ปิดการฟังแล้วครับ','Microphone off.'))}],
-  [/กี่โมง|เวลา|what time|\btime\b/,()=>ACT.time()],
-  [/วันที่|วันนี้วันอะไร|date|what day/,()=>ACT.date()],
-  [/ถ่ายรูป|ถ่ายภาพ|เซลฟี่|photo|picture|selfie/,()=>ACT.photo()],
+  [/กี่โมง|^(?:ตอนนี้)?เวลา(?:เท่าไหร่|อะไร)?(?:แล้ว)?(?:ครับ|ค่ะ)?$|what time|^time$/,()=>ACT.time()],
+  [/วันนี้วันอะไร|วันนี้วันที่|^วันที่$|what day|what's the date|today's date/,()=>ACT.date()],
+  [/ถ่ายรูป|ถ่ายภาพ|เซลฟี่|take a (?:photo|picture)|selfie/,()=>ACT.photo()],
   [/สลับกล้อง|กล้องหน้า|กล้องหลัง|switch camera|flip camera/,()=>ACT.camera()],
   [/(?<!เ)ปิดไฟฉาย|torch off|flashlight off/,()=>setTorch(false)],
-  [/ไฟฉาย|เปิดไฟ|torch|flashlight/,()=>setTorch(true)],
-  [/แบต|battery|power/,()=>ACT.battery()],
-  [/อากาศ|ฝน|อุณหภูมิ|weather|temperature/,()=>ACT.weather()],
-  [/สแกน|scan/,()=>ACT.scan()],
+  [/ไฟฉาย|torch|flashlight/,()=>setTorch(true)],
+  [/แบต|battery/,()=>ACT.battery()],
+  [/สภาพอากาศ|อากาศ(?:เป็น|วันนี้|ตอนนี้|ร้อน|หนาว|ดี)|ฝนจะตก|ฝนตกไหม|อุณหภูมิ|weather|temperature/,()=>ACT.weather()],
+  [/^สแกน|^scan/,()=>ACT.scan()],
   [/(?<!เ)ปิดเมนู|close menu/,()=>menu(false)],
-  [/เมนู|menu/,()=>menu(true)],
+  [/^(?:เปิด)?เมนู$|^open menu$|^menu$/,()=>menu(true)],
   [/(?:ยูทู[บป]|youtube)\s*(.*)/,m=>openLink('https://www.youtube.com/'+(m[1]?'results?search_query='+encodeURIComponent(m[1]):''),'YouTube')],
-  [/(?:ค้นหา|หาข้อมูล|search(?: for)?|google)\s+(.+)/,m=>openLink('https://www.google.com/search?q='+encodeURIComponent(m[1]),t('ผลการค้นหา "'+m[1]+'"','Results for "'+m[1]+'"'))],
-  [/แผนที่|นำทาง|map|navigate/,()=>openLink('https://maps.google.com','Google Maps')],
-  [/สถานะ|รายงาน|status|report/,()=>ACT.status()],
-  [/หยุด|เงียบ|พอแล้ว|stop|quiet|cancel/,()=>ACT.stop()],
-  [/สวัสดี|หวัดดี|hello|hi\b|hey/,()=>say(t('สวัสดีครับ จาวิสพร้อมรับคำสั่ง','Hello. Jarvis at your service.'))],
-  [/ขอบคุณ|thank/,()=>say(t('ยินดีครับ','Always a pleasure.'))],
-  [/ชื่ออะไร|เป็นใคร|who are you|your name/,()=>say(t('ผมคือจาวิส ผู้ช่วยบนมือถือของคุณครับ','I am Jarvis, your pocket assistant.'))],
-  [/ช่วย|ทำอะไรได้|คำสั่งทั้งหมด|มีคำสั่งอะไร|help|what can you do/,()=>ACT.help()]
+  [/^(?:ค้นหา|หาข้อมูล|search(?: for)?|google)\s+(.+)/,m=>openLink('https://www.google.com/search?q='+encodeURIComponent(m[1]),t('ผลการค้นหา "'+m[1]+'"','Results for "'+m[1]+'"'))],
+  [/^(?:เปิด)?แผนที่$|^นำทาง$|^maps?$/,()=>openLink('https://maps.google.com','Google Maps')],
+  [/สถานะระบบ|^สถานะ$|รายงานสถานะ|status report|^status$/,()=>ACT.status()],
+  [/^(?:หยุด|เงียบ|พอแล้ว|stop|quiet|cancel)/,()=>ACT.stop()],
+  [/^(?:สวัสดี|หวัดดี|hello|hi|hey)(?:ครับ|ค่ะ|คะ|จ้า|จาวิส)?$/,()=>say(t('สวัสดีครับ จาวิสพร้อมรับคำสั่ง','Hello. Jarvis at your service.'))],
+  [/^ขอบคุณ|^thank/,()=>say(t('ยินดีครับ','Always a pleasure.'))],
+  [/^(?:ช่วยด้วย|ช่วยเหลือ)$|ทำอะไรได้บ้าง|คำสั่งทั้งหมด|มีคำสั่งอะไร|^help$|what can you do/,()=>ACT.help()]
 ];
+let sNow='';
 function openLink(href,label){
   say(t('เปิดให้แล้วครับ ถ้าหน้าใหม่ไม่ขึ้นแตะลิงก์นี้ได้เลย','Opening it. Tap the link if nothing appears.'),{href,label});
   try{window.open(href,'_blank','noopener')}catch(e){}
@@ -132,6 +145,11 @@ const ACT={
   torchOff(){setTorch(false)},
   listen(){listenOnce()},
   studio(){menu(false);studio.open()},
+  alarms(){menu(false);alarm.open()},
+  bedside(){menu(false);alarm.bedside()},
+  ai(){menu(false);ai.open()},
+  alarmStop(){alarm.stop()},
+  alarmSnooze(){alarm.snooze()},
   timer(){startTimer(60)},
   scan(){scanUntil=performance.now()+3200;say(t('กำลังสแกนพื้นที่ครับ','Scanning the area.'))},
   menu(){menu()},
@@ -153,7 +171,7 @@ const ACT={
     },()=>say(t('ต้องอนุญาตตำแหน่งก่อนครับ','I need location permission.')),{timeout:10000,maximumAge:600000});
   },
   status(){const d=new Date();say(t(`ระบบปกติครับ ตอนนี้ ${d.getHours()}:${pad(d.getMinutes())} ตรวจพบมือ ${lastRes?.landmarks?.length||0} ข้าง${timerEnd?' และมีจับเวลาทำงานอยู่':''}`,`All systems normal. ${d.getHours()}:${pad(d.getMinutes())}.`))},
-  stop(){studio.cancel();speechSynthesis.cancel();speaking=false;stopTimer();menu(false);scanUntil=0;log('j',t('หยุดทุกอย่างแล้วครับ','Standing down.'))},
+  stop(){if(alarm.stop())return;studio.cancel();speechSynthesis.cancel();speaking=false;stopTimer();menu(false);scanUntil=0;log('j',t('หยุดทุกอย่างแล้วครับ','Standing down.'))},
   help(){menu(true);say(t('ลองพูดว่า จาวิส ตามด้วยคำสั่ง เช่น กี่โมงแล้ว, ถ่ายรูป, จับเวลา 5 นาที, อากาศเป็นไง, เปิดไฟฉาย, ค้นหาร้านกาแฟ, แบตเหลือเท่าไหร่ หรือใช้ท่ามือตามรายการในเมนู ถ้าอยากสร้างคำสั่งของตัวเอง พูดว่า สร้างคำสั่ง ได้เลยครับ',
     'Say Jarvis, then: what time is it, take a photo, timer 5 minutes, weather, torch, search coffee, battery. Gestures are listed in the menu.'))}
 };
@@ -170,7 +188,7 @@ function startTimer(sec){
   say(t(`เริ่มจับเวลา ${m?m+' นาที':''}${s?' '+s+' วินาที':''}ครับ`,`Timer set for ${m?m+' min ':''}${s?s+' s':''}.`));
   const chip=$('#timerChip');chip.hidden=false;chip.classList.remove('alert');
   const tick=()=>{const left=Math.max(0,Math.round((timerEnd-Date.now())/1000));chip.textContent='⏱ '+pad(Math.floor(left/60))+':'+pad(left%60);
-    if(!left){clearInterval(timerId);timerEnd=0;chip.classList.add('alert');say(t('หมดเวลาแล้วครับ','Time is up.'));try{navigator.vibrate?.([300,150,300,150,300])}catch(e){};setTimeout(()=>chip.hidden=true,6000)}};
+    if(!left){clearInterval(timerId);timerEnd=0;chip.classList.add('alert');alarm.chime();say(t('หมดเวลาแล้วครับ','Time is up.'));try{navigator.vibrate?.([300,150,300,150,300])}catch(e){};setTimeout(()=>chip.hidden=true,6000)}};
   tick();timerId=setInterval(tick,500);
 }
 function stopTimer(){clearInterval(timerId);timerEnd=0;$('#timerChip').hidden=true}
@@ -260,6 +278,10 @@ function processHands(res,now){
   if(primary.name==='Closed_Fist'){const c=primary.P[9];if(holo.grab){holo.ry+=(c.x-holo.grab.x)*.012;holo.rx+=(c.y-holo.grab.y)*.012}holo.grab={x:c.x,y:c.y}}else holo.grab=null;
   // discrete gestures: hold 450ms, cooldown 1.6s
   $('#gest').textContent=studio.gestureLabel(primary.name)||'—';
+  if(alarm.isRinging()&&now-gs.lastFire>1200&&(primary.name==='Thumb_Up'||primary.name==='Open_Palm')){
+    if(primary.name!==gs.cand){gs.cand=primary.name;gs.since=now}
+    else if(now-gs.since>500){gs.lastFire=now;gs.since=now+99999;primary.name==='Thumb_Up'?alarm.stop():alarm.snooze()}
+    return}
   if(primary.name!==gs.cand){gs.cand=primary.name;gs.since=now}
   else if(!studio.isOpen()&&studio.gestureFn(gs.cand)&&now-gs.since>450&&(gs.cand!==gs.lastName||now-gs.lastFire>1600)&&now-gs.lastFire>900){
     gs.lastFire=now;gs.lastName=gs.cand;gs.since=now+99999;studio.gestureFn(gs.cand)();try{navigator.vibrate?.(40)}catch(e){}
@@ -273,7 +295,7 @@ for(const a of [-1,1])for(const b of [-1,1]){VERT.push([0,a,b*PHI],[a,b*PHI,0],[
 const EDGES=[];VERT.forEach((p,i)=>VERT.forEach((q,j)=>{if(j>i&&Math.abs(Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])-2)<.01)EDGES.push([i,j])}));
 function drawHolo(now){
   if(!holo.grab){holo.ry+=.006;holo.rx+=(.4-holo.rx)*.004}
-  const cx=W/2,cy=H*.38,R=Math.min(W,H)*.16*holo.s,listen=recOn||speaking,pulse=listen?1+Math.sin(now/180)*.06:1;
+  const cx=W/2,cy=H*.38,R=Math.min(W,H)*.16*holo.s,listen=recOn||speaking||thinkingOn,pulse=listen?1+Math.sin(now/180)*.06:1;
   ctx.save();ctx.translate(cx,cy);
   ctx.strokeStyle=listen?'rgba(62,230,255,.9)':'rgba(62,230,255,.45)';
   [[1.55,now/2400,4.2,2],[1.32,-now/1700,2.6,3],[1.75,now/3600,1.2,1]].forEach(([k,a,len,w])=>{ctx.lineWidth=w;ctx.beginPath();ctx.arc(0,0,R*k*pulse,a,a+len);ctx.stroke();ctx.beginPath();ctx.arc(0,0,R*k*pulse,a+Math.PI,a+Math.PI+len*.4);ctx.stroke()});
@@ -300,8 +322,18 @@ let toastT=0;
 function hud(text){const el=$('#toast');el.textContent=text;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),3200)}
 
 /* ---------- command studio ---------- */
-const studio=createStudio({say,ACT,startTimer,openLink,log,hud,t,getLang:()=>lang,
-  vibrate:p=>{try{navigator.vibrate?.(p)}catch(e){}},tiles:$('#customTiles')});
+let thinkingOn=false,camPaused=false;
+function closeSheets(){studio.close();ai.close();alarm.close();menu(false)}
+const studio=createStudio({say,ACT,startTimer,openLink,log,hud,t,getLang:()=>lang,closeSheets:()=>closeSheets(),
+  ask:q=>ai.ask(q),vibrate:p=>{try{navigator.vibrate?.(p)}catch(e){}},tiles:$('#customTiles')});
+const ai=createAI({say,log,hud,t,closeSheets:()=>closeSheets(),
+  thinking:on=>{thinkingOn=on},
+  exec:c=>handle(c,false,{fromAI:true}),
+  followUp:()=>listenOnce(true),
+  customPhrases:()=>studio.phrases()});
+const alarm=createAlarms({say,log,t,isIOS,closeSheets:()=>closeSheets(),
+  pauseCam:()=>{camPaused=true;lastRes=null;if(stream)stream.getTracks().forEach(x=>x.stop());stream=null},
+  resumeCam:()=>{if(!camPaused)return;camPaused=false;switchCam(facing).catch(()=>{})}});
 
 /* ---------- loop ---------- */
 function loop(){
@@ -332,6 +364,7 @@ speechSynthesis?.addEventListener?.('voiceschanged',()=>{});
 $('#go').addEventListener('click',async()=>{
   const go=$('#go'),msg=$('#bootMsg');go.disabled=true;
   try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}catch(e){}
+  alarm.unlock();
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){msg.textContent='ต้องเปิดหน้านี้ผ่านลิงก์ https:// ถึงจะใช้กล้องได้';go.disabled=false;return}
   msg.textContent='กำลังเปิดกล้อง…';
   try{await switchCam('user')}catch(e){msg.textContent='เปิดกล้องไม่ได้ — กดอนุญาตกล้องในเบราว์เซอร์แล้วลองใหม่';go.disabled=false;return}

@@ -27,6 +27,7 @@
   <span class="chip o" id="gest">—</span>
   <span class="chip o" id="voice">MIC OFF</span>
   <span class="chip o" id="timerChip" hidden></span>
+  <span class="chip o" id="alarmChip" hidden></span>
   <span class="chip o" id="fpsChip"><b id="fps">0</b> FPS</span>
   <button id="lang" class="o" type="button">TH</button>
 </header>
@@ -39,11 +40,11 @@
     <button class="tile" data-act="time"><i>TIME</i>เวลา</button>
     <button class="tile" data-act="photo"><i>SNAP</i>ถ่ายรูป</button>
     <button class="tile" data-act="weather"><i>WX</i>อากาศ</button>
-    <button class="tile" data-act="battery"><i>PWR</i>แบตเตอรี่</button>
+    <button class="tile" data-act="alarms"><i>ALARM</i>นาฬิกาปลุก</button>
     <button class="tile" data-act="timer"><i>T-60</i>จับเวลา 1 นาที</button>
     <button class="tile" data-act="camera"><i>CAM</i>สลับกล้อง</button>
     <button class="tile" data-act="torch"><i>LUX</i>ไฟฉาย</button>
-    <button class="tile" data-act="scan"><i>SCAN</i>สแกน</button>
+    <button class="tile" data-act="ai"><i>AI</i>ตั้งค่า AI</button>
   </div>
   <div class="tiles" id="customTiles"></div>
   <button class="studioBtn" data-act="studio" type="button"><i class="o">STUDIO</i> สร้างและแก้ไขคำสั่งของฉัน</button>
@@ -62,7 +63,15 @@
 
 <div id="count"></div>
 <div id="toast" class="o" role="status"></div>
-<section id="studio" aria-label="สตูดิโอคำสั่ง" hidden></section>
+<section id="studio" class="sheet" aria-label="สตูดิโอคำสั่ง" hidden></section>
+<section id="aiPanel" class="sheet" aria-label="ตั้งค่า AI" hidden></section>
+<section id="alarmPanel" class="sheet" aria-label="นาฬิกาปลุก" hidden></section>
+<div id="bedside" hidden><div class="bt o">--:--</div><div class="bd"></div><div class="bn"></div><div class="bw"></div><div class="bx">แตะเพื่อออก</div></div>
+<div id="alarmRing" role="alertdialog" aria-label="ปลุก" hidden>
+  <div class="rp"></div><div class="rt o">07:00</div><div class="rl"></div>
+  <div class="rb"><button type="button" data-act="alarmSnooze">เลื่อน 5 นาที</button><button type="button" class="stopb" data-act="alarmStop">ปิดปลุก</button></div>
+  <div class="rh">👍 ปิดปลุก · ✋ เลื่อน · หรือพูด “ปิด” / “เลื่อน”</div>
+</div>
 <div id="flash"></div>
 
 <div id="boot">
